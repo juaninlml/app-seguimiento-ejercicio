@@ -1,217 +1,143 @@
-# Plan de desarrollo — App de seguimiento de actividad física
+# Plan de desarrollo — SaltaCuerda
 
-## 1. Visión
+App Android que guía un entrenamiento de **saltar la cuerda**: tú eliges la duración, te avisa por voz cuándo descansar y calcula las calorías quemadas según tu perfil.
 
-App móvil que permite al usuario:
-
-1. Registrar su perfil físico (edad, sexo, peso, altura, nivel de actividad, FC en reposo).
-2. Elegir un tipo de ejercicio e iniciar una sesión.
-3. Vincular su smartwatch y ver su **ritmo cardiaco en tiempo real** durante la actividad.
-4. Obtener una estimación de **calorías quemadas** basada en su perfil y en su frecuencia cardiaca.
-5. Consultar el historial y su progreso.
-
-### Dispositivos objetivo
-
-| Dispositivo | Sistema | Notas |
-|---|---|---|
-| **Nothing Phone (3)** | Android (Nothing OS, con Google Play Services) | Health Connect viene integrado en el sistema. |
-| **Samsung Galaxy Watch6 Classic** | Wear OS (One UI Watch) | Se vincula al Nothing con la app *Galaxy Wearable* + *Samsung Health*. |
-
-Sin iOS por ahora: todo el proyecto es **Android + Wear OS**.
+Dispositivos de prueba: Nothing Phone (3) y Samsung Galaxy Watch6 Classic (Wear OS).
 
 ---
 
-## 2. Decisiones técnicas
+## 1. Estado actual — v0.2 ✅
 
-Como el reloj es Wear OS y la app del reloj **tiene que ser nativa** (React Native/Flutter no tienen soporte real en Wear OS), lo más eficiente es hacer **todo en Kotlin** y compartir código entre teléfono y reloj.
-
-| Área | Elección | Motivo |
-|---|---|---|
-| Lenguaje | **Kotlin** | Nativo en Android y Wear OS. |
-| UI teléfono | Jetpack Compose + Material 3 | |
-| UI reloj | Compose for Wear OS (pantalla redonda, bisel giratorio del Watch6 Classic con `rotaryScrollable`) | |
-| FC en el reloj | **Health Services — `ExerciseClient`** | API oficial de Wear OS para sesiones de ejercicio; FC ~1 lectura/s, funciona con pantalla apagada. |
-| Reloj ⇄ teléfono | **Wearable Data Layer API** (`MessageClient` para FC en vivo, `DataClient` para el resumen) | Usa la conexión Bluetooth que ya tiene el reloj con el teléfono. |
-| Datos de salud | **Health Connect** (`androidx.health.connect:connect-client`) | Leer peso, FC en reposo e historial de Samsung Health; escribir los entrenamientos. |
-| Persistencia | Room (SQLite) | Funciona sin conexión. |
-| Arquitectura | MVVM + Hilt + Coroutines/Flow | |
-| Gráficas | Vico | Gráficas en Compose. |
-| Backend (fase 4) | Supabase (Postgres + Auth) | Respaldo y sincronización, opcional. |
-| Pruebas | JUnit + Turbine (Flows), Compose UI tests | |
-| IDE | Android Studio (con emulador de Wear OS) | |
-
----
-
-## 3. Integración con el Galaxy Watch6 Classic
-
-### Lo que **no** sirve para FC en vivo
-- **Bluetooth estándar de FC (servicio `0x180D`)**: el Galaxy Watch no emite su ritmo cardiaco así de forma nativa.
-- **Health Connect / Samsung Health**: Samsung Health sincroniza con Health Connect con retraso (minutos). Sirve para el historial, no para el ritmo durante la actividad.
-
-### Lo que sí: app propia en el reloj
-```
-[Galaxy Watch6]                                   [Nothing Phone 3]
- App Wear OS                                        App Android
-  ExerciseClient (Health Services)                   WearableListenerService
-   └─ FC cada ~1 s ──► MessageClient ──Bluetooth──►   └─ calcula calorías, zonas
-  Pantalla: FC, zona, tiempo                         Pantalla en vivo + gráfica
-  Controles: iniciar / pausar / terminar  ◄──────►   Controles espejo
-                                                     Al terminar: Room + Health Connect
-```
-
-- El **reloj es la fuente de verdad durante la sesión**: guarda las muestras localmente, así no se pierde nada si el teléfono se desconecta, y las reenvía al reconectar.
-- Ambas apps comparten el mismo `applicationId` y firma (requisito del Data Layer).
-- Se puede iniciar la sesión desde el reloj o desde el teléfono.
-- `ExerciseClient` también entrega sus propias calorías estimadas: las guardaremos para comparar con nuestro cálculo.
-- **Samsung Health Sensor SDK** (acceso a sensores en bruto, IBI/HRV): opcional y más adelante; para publicar requiere aprobación de Samsung. No hace falta para el objetivo actual.
-
-### Permisos
-- Reloj: `BODY_SENSORS` (o `health.READ_HEART_RATE` en Wear OS 5+), `ACTIVITY_RECOGNITION`, `FOREGROUND_SERVICE_HEALTH`.
-- Teléfono: permisos de Health Connect (lectura de peso/FC, escritura de ejercicio), `POST_NOTIFICATIONS`.
-
-### Entorno de pruebas en tu hardware
-1. Reloj: *Ajustes → Información del reloj → Software* → tocar 7 veces "Versión de software" para activar opciones de desarrollador.
-2. Activar **Depuración ADB** y **Depuración por Wi-Fi** en el reloj; conectar con `adb pair` / `adb connect` desde Android Studio.
-3. Teléfono: activar depuración USB en el Nothing Phone.
-4. Al principio se puede usar el emulador de Wear OS con datos de FC sintéticos (Health Services los simula).
-
----
-
-## 4. Cálculo de calorías
-
-Módulo Kotlin puro (`:core:domain`), sin dependencias de Android, compartido por ambas apps y con pruebas unitarias.
-
-### 4.1 Con frecuencia cardiaca (método principal) — Keytel et al., 2005
-Por minuto, con FC = frecuencia media del intervalo, P = peso (kg), E = edad (años):
-
-- **Hombres:** `kcal/min = (-55.0969 + 0.6309·FC + 0.1988·P + 0.2017·E) / 4.184`
-- **Mujeres:** `kcal/min = (-20.4022 + 0.4472·FC - 0.1263·P + 0.0740·E) / 4.184`
-
-Se integra cada 5–10 s. Válido aprox. para FC entre 90 y 150 lpm; fuera de ese rango (o si se pierde la señal) se usa el método MET.
-
-### 4.2 Sin frecuencia cardiaca — método MET corregido
-- `kcal = MET × 3.5 × P / 200 × minutos`
-- **Corrección por perfil:** metabolismo basal con **Mifflin-St Jeor** (peso, altura, edad, sexo) y `MET_corregido = MET × 3.5 / VO2_reposo_individual`, donde `VO2_reposo = (TMB / 1440 / 5) / P × 1000` (ml/kg/min).
-- Valores MET del *Compendium of Physical Activities* (Ainsworth). Ejemplos:
-
-| Ejercicio | MET |
+### Teléfono
+| Función | Detalle |
 |---|---|
-| Caminar 5 km/h | 3.5 |
-| Correr 8 km/h | 8.3 |
-| Correr 10 km/h | 9.8 |
-| Bicicleta moderada (16–19 km/h) | 6.8 |
-| Natación moderada | 5.8 |
-| Pesas / fuerza moderada | 3.5 |
-| HIIT | 8.0 |
-| Yoga | 2.5 |
+| Diseño | Estilo One UI: encabezados grandes con espacio arriba, tarjetas redondeadas, fondo gris claro / negro, colores por métrica (verde salto, azul descanso, rojo FC, naranja calorías). |
+| Inicio | Resumen de hoy (kcal, minutos, FC media), tarjeta para empezar con la última configuración, estado del reloj con FC en vivo e historial. |
+| Configurar | Duraciones rápidas (5–30 min), tiempo de salto, cada cuánto descansar, duración del descanso, intensidad y resumen estimado. |
+| Entrenamiento | Pantalla oscura con anillo de progreso de la fase, tiempo restante, "luego: …", FC, calorías, pasos/saltos del reloj y tiempo total restante. Vibra al cambiar de fase; Atrás pausa. |
+| Resumen e historial | Calorías (indicando si se usó el ritmo cardiaco), tiempos, bloques, FC media/máxima, pasos o saltos. Se guarda en `historial.json`. |
+| Voz | Igual que v0.1. |
 
-### 4.3 Datos derivados
-- **FC máxima:** Tanaka `208 − 0.7 × edad` (editable).
-- **FC en reposo:** leída de Health Connect (Samsung Health la mide) o introducida a mano.
-- **Zonas de FC:** Karvonen (Z1 50–60 % … Z5 90–100 %), con vibración en el reloj al cambiar de zona.
+### Reloj (Galaxy Watch, módulo `wear/`)
+- Al abrir la app: pide permisos y activa el sensor (calentamiento de Health Services), así el teléfono ya muestra tu FC antes de empezar.
+- Cuando el teléfono empieza: inicia un ejercicio de tipo `JUMP_ROPE` con FC, pasos totales y repeticiones (saltos) si el reloj las ofrece. FC cada ~5 s incluso con la pantalla apagada.
+- Muestra fase, cuenta regresiva, FC y pasos; vibra al empezar a saltar y al descansar.
+- Si no se usa en 15 min, apaga el sensor.
 
-> Mostrar siempre que las calorías son una **estimación**, no un dato médico.
+### Protocolo reloj ⇄ teléfono
+Wearable `MessageClient`, rutas en `WearProtocol.kt` (copia idéntica en ambos módulos): `start`, `pause`, `resume`, `stop`, `phase`, `ping` (teléfono → reloj) y `status`, `metrics` (reloj → teléfono). El teléfono encuentra el reloj por la capacidad `saltacuerda_watch`.
+
+### Avisos de voz
+| Momento | Aviso |
+|---|---|
+| Inicio | "Prepárate…" + 10 s y cuenta 3-2-1 |
+| Cada bloque | "¡A saltar! Bloque 2 de 4." |
+| 1 min antes del descanso | "Queda un minuto para el descanso." (bloques de 2 min o más) |
+| Descanso | "Descanso de 1 minuto. Llevas 78 calorías. Sigue el bloque 3 de 4." |
+| Fin del descanso | "Diez segundos." + cuenta 3-2-1 |
+| Final | "¡Entrenamiento terminado! Quemaste 307 calorías." |
 
 ---
 
-## 5. Modelo de datos (simplificado)
+## 2. Cálculo de calorías
+
+Código en `app/src/main/java/com/saltacuerda/app/domain/Calories.kt`, con pruebas unitarias.
+
+**MET para saltar la cuerda** (Compendium of Physical Activities, 2011):
+
+| Intensidad | Ritmo | MET |
+|---|---|---|
+| Suave | menos de 100 saltos/min | 8.8 |
+| Moderada | 100–120 saltos/min | 11.8 |
+| Rápida | 120–160 saltos/min | 12.3 |
+| Descanso (de pie) | — | 1.5 |
+
+**Fórmula personalizada:**
 
 ```
-UserProfile   { id, birthDate, sex, weightKg, heightCm, restingHr?, maxHrOverride?, units }
-ExerciseType  { id, name, icon, met, category, healthServicesType, usesGps }
-Workout       { id, exerciseTypeId, startedAt, endedAt, durationSec, avgHr, maxHr,
-                calories, calorieMethod ('hr'|'met'|'mixed'), watchCalories?,
-                distanceM?, source ('watch'|'phone'), notes? }
-HrSample      { workoutId, timestamp, bpm }
-WeightLog     { date, weightKg }
+kcal/min = (MET − 1) × 3.5 × peso_kg / 200   ← gasto de la actividad
+         + TMB / 1440                         ← tu metabolismo basal por minuto
+TMB (Mifflin-St Jeor) = 10·peso + 6.25·altura − 5·edad + (5 hombre | −161 mujer)
+```
+
+La fórmula MET clásica supone el mismo metabolismo en reposo para todos. Al separar la parte de la actividad y sumar tu basal real, la edad, la altura y el sexo también influyen.
+
+Ejemplo: hombre de 30 años, 75 kg, 175 cm, intensidad moderada → ≈ 15.4 kcal/min → 20 min ≈ 307 kcal (+ ≈ 6 kcal de 3 descansos de 1 min).
+
+**Con el reloj:** si llega un ritmo cardiaco reciente (menos de 12 s) entre 90 y 200 lpm, se usa Keytel et al. (2005), que refleja tu esfuerzo real:
+
+```
+Hombre: kcal/min = (−55.0969 + 0.6309·FC + 0.1988·peso + 0.2017·edad) / 4.184
+Mujer:  kcal/min = (−20.4022 + 0.4472·FC − 0.1263·peso + 0.0740·edad) / 4.184
+```
+
+Si no hay FC o está fuera de rango, se usa el MET de la fase (`SessionMeter.kt`).
+
+---
+
+## 3. Estructura del proyecto
+
+```
+app/src/main/java/com/saltacuerda/app/
+  MainActivity.kt          # navegación entre pantallas y tema (Material 3, colores del sistema)
+  domain/
+    Calories.kt            # TMB, MET, kcal
+    WorkoutPlan.kt         # bloques, descansos y avisos de voz (lógica pura)
+  data/SettingsRepository.kt   # perfil y última configuración
+  audio/VoiceCoach.kt      # texto a voz + control del volumen de la música
+  ui/                      # pantallas: perfil, configuración, entrenamiento, resumen
+  domain/SessionMeter.kt   # calorías por FC (Keytel) o MET, FC media y máxima
+  data/HistoryRepository.kt
+  watch/                   # WatchLink (Data Layer) y WearProtocol
+app/src/test/              # pruebas unitarias (17)
+wear/src/main/java/com/saltacuerda/app/wear/
+  WatchActivity.kt         # pantalla del reloj y permisos
+  ExerciseService.kt       # Health Services: FC, pasos, saltos; mensajes con el teléfono
+```
+
+Versiones: Gradle 9.9.4, Android Gradle Plugin 9.5.3, Kotlin 2.5.0, Compose BOM 2026.12.00, compileSdk 37.2, minSdk 29.
+
+### Comandos
+```
+gradlew.bat :app:testDebugUnitTest     # pruebas
+gradlew.bat :app:assembleDebug         # APK en app/build/outputs/apk/debug/
+gradlew.bat :app:installDebug          # instalar en el teléfono conectado
+gradlew.bat :wear:installDebug         # instalar en el reloj (adb por Wi-Fi)
 ```
 
 ---
 
-## 6. Pantallas
+## 4. Próximas fases
 
-**Teléfono**
-1. Onboarding / Perfil (con opción de importar peso y altura desde Health Connect).
-2. Inicio — resumen semanal, estado del reloj, botón "Empezar actividad".
-3. Selección de ejercicio — lista con búsqueda y favoritos.
-4. Sesión en curso — cronómetro, FC grande con color de zona, gráfica en vivo, calorías.
-5. Resumen de sesión — FC media/máx, tiempo por zona, calorías (nuestras vs. del reloj).
-6. Historial y estadísticas.
-7. Ajustes — permisos, Health Connect, exportación.
+### Siguiente — Robustez
+- Servicio en primer plano en el teléfono: que el entrenamiento y la voz sigan con la pantalla apagada o en otra app.
+- Iniciar el entrenamiento desde el reloj.
+- Ajustes de voz (avisos cada minuto, velocidad) e ícono propio.
+- Guardar en Health Connect para que aparezca en Samsung Health.
 
-**Reloj**
-1. Lista de ejercicios (navegable con el bisel).
-2. Sesión: FC, zona, tiempo, calorías; pausar/terminar.
-3. Resumen breve.
-4. *Tile* y *complicación* de Wear OS para iniciar rápido (fase 5).
+### Conteo de saltos propio
+Samsung Health cuenta mal porque estima los saltos desde la muñeca, que gira la cuerda, no salta. Fallan especialmente con el ritmo irregular, los dobles saltos y las pausas cortas. Opciones a evaluar:
 
----
+| Método | Cómo | Pros / contras |
+|---|---|---|
+| Acelerómetro del reloj | Detectar picos de la rotación de la muñeca (una vuelta = un salto) | Sin hardware extra; hay que calibrarlo con conteos reales. |
+| Micrófono del teléfono | Detectar el golpe de la cuerda en el suelo | Muy preciso en suelo duro; no funciona en pasto o con música fuerte. |
+| Acelerómetro del teléfono | Teléfono en el bolsillo, detectar el impacto vertical de cada salto | Mide el salto real; necesita bolsillo ajustado. |
 
-## 7. Estructura del proyecto (Gradle multi-módulo)
+Con el conteo se podría detectar la intensidad real (saltos/min) en lugar de elegirla a mano.
 
-```
-app/              # app del teléfono (Compose)
-wear/             # app del reloj (Compose for Wear OS + Health Services)
-core/
-  domain/         # calories.kt, heartRateZones.kt, metTable.kt  ← Kotlin puro + tests
-  data/           # Room, repositorios, Health Connect
-  wearcomm/       # rutas y modelos de mensajes del Data Layer (compartido)
-docs/
-```
+### Publicación
+- Política de privacidad, ícono, capturas y ficha en Google Play.
+- Monetización (ver la conversación sobre freemium): planes de entrenamiento guiados, retos e historial avanzado como funciones de pago.
 
 ---
 
-## 8. Fases y entregables
-
-### Fase 0 — Preparación (≈1 semana)
-- Proyecto Android Studio con módulos `app`, `wear`, `core:*`.
-- CI con GitHub Actions (build + tests).
-- Activar depuración en el Nothing Phone y en el Galaxy Watch6; desplegar un "hola mundo" en ambos.
-- **Criterio de salida:** ambas apps instaladas desde Android Studio en tus dispositivos.
-
-### Fase 1 — App del teléfono sin reloj (≈2 semanas)
-- Perfil y persistencia local (Room).
-- Catálogo de ejercicios con MET.
-- Sesión con cronómetro y cálculo MET corregido.
-- Resumen e historial básico.
-- Tests unitarios del motor de calorías.
-- **Criterio de salida:** registrar una sesión y verla en el historial.
-
-### Fase 2 — App del reloj con FC en vivo (≈3 semanas)
-- App Wear OS con `ExerciseClient`: iniciar, pausar, terminar, FC en vivo.
-- Servicio en primer plano para que la sesión siga con la pantalla apagada.
-- Envío de FC al teléfono por `MessageClient`; resumen final por `DataClient`.
-- Teléfono: FC en vivo, gráfica, zonas, calorías por Keytel con respaldo MET.
-- Reconexión: muestras guardadas en el reloj y reenviadas.
-- **Criterio de salida:** sesión de 30 min caminando/corriendo con el Watch6 sin huecos de datos; calorías dentro de ±15 % de las de Samsung Health para la misma actividad.
-
-### Fase 3 — Health Connect (≈1–2 semanas)
-- Leer peso, altura y FC en reposo (desde Samsung Health).
-- Escribir los entrenamientos (`ExerciseSessionRecord`, `HeartRateRecord`, `TotalCaloriesBurnedRecord`).
-- Estadísticas semanales/mensuales.
-- **Criterio de salida:** un entrenamiento de la app aparece en Health Connect y en Samsung Health.
-
-### Fase 4 — Nube (opcional, ≈2 semanas)
-- Cuenta de usuario y sincronización con Supabase.
-
-### Fase 5 — Extras
-- GPS (reloj o teléfono) y mapa para correr/bici, metas y rachas, Tile y complicación en el reloj, alertas de zona por vibración, exportación GPX/CSV, HRV con Samsung Health Sensor SDK, soporte para bandas pectorales BLE.
-
----
-
-## 9. Riesgos y mitigación
+## 5. Riesgos
 
 | Riesgo | Mitigación |
 |---|---|
-| Ahorro de batería de Nothing OS / One UI Watch cierra las apps en segundo plano | Servicio en primer plano con notificación en ambos lados; pedir excluir la app de la optimización de batería; probar con pantalla bloqueada. |
-| Pérdida de conexión reloj ⇄ teléfono | El reloj guarda la sesión completa y sincroniza al reconectar. |
-| Galaxy Watch con teléfono no Samsung | Las funciones necesarias (Wear OS, Health Services, Data Layer) no dependen de un teléfono Samsung. Solo ECG/presión arterial lo requieren, y no se usan. |
-| Precisión de calorías | Fórmulas documentadas, mostrar el método usado, comparar con las calorías del reloj, tests con valores de referencia. |
-| Datos de salud sensibles | Datos locales por defecto, consentimiento explícito y política de privacidad (Google Play la exige para Health Connect y sensores corporales). |
-
----
-
-## 10. Próximos pasos inmediatos
-1. Instalar Android Studio (con SDK de Wear OS) si aún no está.
-2. Activar depuración en el Nothing Phone 3 y el Galaxy Watch6 Classic.
-3. Iniciar la Fase 0.
+| Nothing OS cierra la app en segundo plano | La pantalla se mantiene encendida; falta el servicio en primer plano. |
+| Samsung Health u otra app ya tiene un ejercicio activo en el reloj | Health Services solo admite uno a la vez; el reloj muestra el error. |
+| Pasos desde la muñeca ≠ saltos | Se muestran los saltos (repeticiones) si el reloj los da; si no, los pasos. |
+| El teléfono no tiene voz en español instalada | Revisar *Ajustes → Sistema → Idiomas → Salida de texto a voz* e instalar el paquete de español. |
+| Precisión de calorías | Fórmula documentada y con pruebas; en la Fase 3, ritmo cardiaco real. |
