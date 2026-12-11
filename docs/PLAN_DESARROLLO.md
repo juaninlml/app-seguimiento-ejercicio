@@ -1,22 +1,28 @@
-# Plan de desarrollo — SaltaCuerda
+# Plan de desarrollo — Hazumi (弾み)
 
-App Android que guía un entrenamiento de **saltar la cuerda**: tú eliges la duración, te avisa por voz cuándo descansar y calcula las calorías quemadas según tu perfil.
+App Android + Wear OS que guía un entrenamiento de **saltar la cuerda**: tú eliges la duración, te avisa por voz cuándo descansar y calcula las calorías quemadas según tu perfil. (Antes se llamaba SaltaCuerda; el código y el `applicationId` conservan ese nombre.)
 
 Dispositivos de prueba: Nothing Phone (3) y Samsung Galaxy Watch6 Classic (Wear OS).
 
+> Para retomar el proyecto en otra PC o instalar en el reloj, ver [`CONTINUAR.md`](CONTINUAR.md).
+
 ---
 
-## 1. Estado actual — v0.2 ✅
+## 1. Estado actual — v0.3 ✅ (teléfono probado; reloj sin probar)
 
 ### Teléfono
 | Función | Detalle |
 |---|---|
-| Diseño | Estilo One UI: encabezados grandes con espacio arriba, tarjetas redondeadas, fondo gris claro / negro, colores por métrica (verde salto, azul descanso, rojo FC, naranja calorías). |
-| Inicio | Resumen de hoy (kcal, minutos, FC media), tarjeta para empezar con la última configuración, estado del reloj con FC en vivo e historial. |
+| Identidad | Nombre **Hazumi (弾み)**, logo ensō (cuerda + sol bermellón sobre índigo), ícono adaptable con capa monocromática para íconos temáticos. |
+| Diseño | Inspirado en Samsung Health: fondo con degradado y brillo, tarjetas translúcidas, barra inferior flotante (Inicio / Historial / Perfil) y botón redondo para empezar. |
+| Tema | Claro / oscuro / sistema y **colores del teléfono** (Material You, Android 12+). Los colores de cada métrica se mantienen fijos. |
+| Inicio | Tarjeta para empezar, calorías de la semana (puntos por día), anillos de actividad de hoy, medidor de FC por zonas, pasos, estado del reloj y racha. |
+| Historial | Resumen del mes, últimos 7 días y sesiones agrupadas por día. |
 | Configurar | Duraciones rápidas (5–30 min), tiempo de salto, cada cuánto descansar, duración del descanso, intensidad y resumen estimado. |
-| Entrenamiento | Pantalla oscura con anillo de progreso de la fase, tiempo restante, "luego: …", FC, calorías, pasos/saltos del reloj y tiempo total restante. Vibra al cambiar de fase; Atrás pausa. |
-| Resumen e historial | Calorías (indicando si se usó el ritmo cardiaco), tiempos, bloques, FC media/máxima, pasos o saltos. Se guarda en `historial.json`. |
-| Voz | Igual que v0.1. |
+| Entrenamiento | Anillo de progreso, tiempo restante, "luego: …", FC, calorías, saltos/pasos (reloj o teléfono), tiempo total. Vibra al cambiar de fase; Atrás pausa; al pulsar detener se pausa mientras decides. |
+| Pasos | Del reloj si está conectado; si no, del podómetro del teléfono (permiso *Actividad física*). Los pasos durante pausas no cuentan. |
+| Resumen | Calorías (indicando si se usó FC), tiempos, bloques, FC media/máxima, pasos o saltos. Se guarda en `historial.json`. |
+| Voz | **日本語 + English (UK)** (por defecto) o **español**, elegible en Perfil con botón de prueba. Usa el texto a voz de Google del teléfono. |
 
 ### Reloj (Galaxy Watch, módulo `wear/`)
 - Al abrir la app: pide permisos y activa el sensor (calentamiento de Health Services), así el teléfono ya muestra tu FC antes de empezar.
@@ -28,6 +34,10 @@ Dispositivos de prueba: Nothing Phone (3) y Samsung Galaxy Watch6 Classic (Wear 
 Wearable `MessageClient`, rutas en `WearProtocol.kt` (copia idéntica en ambos módulos): `start`, `pause`, `resume`, `stop`, `phase`, `ping` (teléfono → reloj) y `status`, `metrics` (reloj → teléfono). El teléfono encuentra el reloj por la capacidad `saltacuerda_watch`.
 
 ### Avisos de voz
+Con la voz **日本語 + English**, cada aviso dice un ánimo corto en japonés y luego la indicación en inglés británico (frases en `domain/Coach.kt`): 準備はいい？ "Get ready…", いくよ！ "Off you go! Block one of 8.", あと少し！ "One minute until your rest.", 休憩！ "Rest for one minute…", 準備して！ "Ten seconds.", お疲れ様でした！ "…Brilliant work!".
+
+Con la voz en **español**:
+
 | Momento | Aviso |
 |---|---|
 | Inicio | "Prepárate…" + 10 s y cuenta 3-2-1 |
