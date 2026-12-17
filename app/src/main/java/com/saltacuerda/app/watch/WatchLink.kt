@@ -8,6 +8,7 @@ import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,9 +97,13 @@ class WatchLink(context: Context, private val scope: CoroutineScope) : MessageCl
         }
     }
 
+    /** Se llama cuando el usuario pulsa el botón inferior del reloj durante un entrenamiento. */
+    var onTogglePause: (() -> Unit)? = null
+
     override fun onMessageReceived(event: MessageEvent) {
         val now = SystemClock.elapsedRealtime()
         when (event.path) {
+            WearProtocol.TOGGLE_PAUSE -> scope.launch(Dispatchers.Main) { onTogglePause?.invoke() }
             WearProtocol.STATUS -> {
                 val parts = String(event.data).split("|", limit = 2)
                 val status = runCatching { WatchStatus.valueOf(parts[0]) }.getOrNull() ?: return

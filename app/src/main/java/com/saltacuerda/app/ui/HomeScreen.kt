@@ -2,6 +2,10 @@ package com.saltacuerda.app.ui
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +82,7 @@ fun HomeScreen(
     ) {
         item { TopBar("Hazumi", onAvatar = onProfile, subtitle = "弾み · saltar la cuerda", logo = true) }
         item { HeroCard(profile, config, onStart, onConfigure) }
+        item { StreakCard(sessions.streak(today), trainedToday = todays.isNotEmpty()) }
         item { WeekCard(sessions, today) }
         item {
             TwoTiles(
@@ -91,7 +96,6 @@ fun HomeScreen(
                 right = { m -> WatchTile(watch, onRefreshWatch, m) },
             )
         }
-        item { StreakCard(sessions.streak(today)) }
         if (sessions.isNotEmpty()) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -271,10 +275,10 @@ private fun HeartTile(profile: UserProfile, sessions: List<SessionRecord>, watch
         if (hr != null) {
             val zone = heartZone(hr, maxHr)
             Gauge(
-                progress = hr / maxHr.toFloat(),
+                progressIn = hr / maxHr.toFloat(),
                 value = "$hr",
                 label = zone.label,
-                color = zone.color,
+                colorIn = zone.color,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f),
@@ -347,52 +351,90 @@ private fun WatchTile(watch: WatchState, onRefresh: () -> Unit, modifier: Modifi
 }
 
 @Composable
-private fun StreakCard(streak: Int) {
+private fun StreakCard(streak: Int, trainedToday: Boolean) {
+    val stage = MascotStage.forStreak(streak)
+    val worried = streak > 0 && !trainedToday
+    // Al tocar a Mochi se muestran sus evoluciones unos segundos.
+    var preview by remember { mutableStateOf<MascotStage?>(null) }
+    LaunchedEffect(preview) {
+        if (preview != null) {
+            delay(3_500)
+            preview = null
+        }
+    }
     val shape = MaterialTheme.shapes.large
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFFB06AD9), Color(0xFFE56BB0)))),
+            .background(Brush.linearGradient(listOf(Color(0xFFB06AD9), Color(0xFFE56BB0))))
+            .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Círculos decorativos
         Box(
             Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 20.dp)
-                .size(96.dp)
+                .size(128.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.18f)),
+                .background(Color.White.copy(alpha = 0.16f))
+                .clickable {
+                    val all = MascotStage.entries
+                    preview = all[((preview ?: stage).ordinal + 1) % all.size]
+                },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFE040A0)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+            val shown = preview ?: stage
+            Mascot(shown, worried && preview == null, Modifier.size(118.dp))
+            if (preview != null) {
+                Text(
+                    "${shown.minDays}+ días",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.25f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
             }
         }
-        Column(Modifier.padding(22.dp)) {
-            Text("Racha", style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Racha", style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.9f))
             Text(
                 if (streak == 1) "1 día" else "$streak días",
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
             )
+            Text((preview ?: stage).title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
             Text(
                 when {
-                    streak == 0 -> "Salta hoy para empezar tu racha"
-                    streak < 3 -> "¡Buen comienzo! No la rompas mañana"
-                    else -> "¡Vas muy bien, sigue así!"
+                    preview != null -> "Vista previa · toca otra vez para ver la siguiente"
+                    worried -> "¡Salta hoy para no perder la racha!"
+                    else -> stage.message
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.9f),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.92f),
             )
+            val next = stage.next
+            if (next != null) {
+                Spacer(Modifier.height(10.dp))
+                val span = (next.minDays - stage.minDays).toFloat()
+                ProgressBar(
+                    (streak - stage.minDays) / span,
+                    Color.White,
+                    Modifier.fillMaxWidth(),
+                )
+                val left = next.minDays - streak
+                Text(
+                    "${if (left == 1) "Falta 1 día" else "Faltan $left días"} para: ${next.title}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
     }
 }

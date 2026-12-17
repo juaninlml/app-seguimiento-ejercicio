@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.saltacuerda.app.domain.Calories
 import com.saltacuerda.app.domain.SegmentType
 import kotlin.math.roundToInt
 
@@ -119,7 +120,7 @@ fun WorkoutScreen(
                     color = color,
                     stroke = 16.dp,
                     modifier = Modifier
-                        .fillMaxWidth(0.82f)
+                        .fillMaxWidth(0.72f)
                         .aspectRatio(1f),
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -142,35 +143,32 @@ fun WorkoutScreen(
                 Spacer(Modifier.weight(1f))
 
                 // Métricas
+                HeartZoneCard(
+                    heartRate = session.heartRate,
+                    maxHr = Calories.maxHeartRate(session.profile),
+                    watchOnline = watchOnline,
+                )
+                Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricTile(
-                        Icons.Rounded.Favorite, Accent.Heart,
-                        session.heartRate?.toString() ?: "--", "lpm",
-                        if (watchOnline) "Ritmo cardiaco" else "Sin reloj",
-                        Modifier.weight(1f),
-                    )
                     MetricTile(
                         Icons.Rounded.LocalFireDepartment, Accent.Calories,
                         "${session.kcal.roundToInt()}", "kcal", "Calorías",
                         Modifier.weight(1f),
                     )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val counts = session.jumps ?: session.steps
                     MetricTile(
                         Icons.AutoMirrored.Rounded.DirectionsWalk, Accent.Steps,
                         counts?.toString() ?: "--", "",
                         when {
-                            session.jumps != null -> "Saltos (reloj)"
-                            session.stepsSource != null -> "Pasos (${session.stepsSource})"
+                            session.jumps != null -> "Saltos"
+                            session.stepsSource != null -> "Pasos"
                             else -> "Pasos"
                         },
                         Modifier.weight(1f),
                     )
                     MetricTile(
                         Icons.Rounded.Timer, Accent.Rest,
-                        clock(session.totalRemainingSec), "", "Tiempo restante",
+                        clock(session.totalRemainingSec), "", "Restante",
                         Modifier.weight(1f),
                     )
                 }

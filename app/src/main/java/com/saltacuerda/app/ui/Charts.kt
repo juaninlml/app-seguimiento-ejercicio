@@ -1,6 +1,10 @@
 package com.saltacuerda.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,14 +94,19 @@ fun ActivityRings(rings: List<Ring>, modifier: Modifier = Modifier, stroke: Dp =
 /** Medidor de 240° con un punto al final, número al centro y una etiqueta de color. */
 @Composable
 fun Gauge(
-    progress: Float,
+    progressIn: Float,
     value: String,
     label: String,
-    color: Color,
+    colorIn: Color,
     modifier: Modifier = Modifier,
     stroke: Dp = 10.dp,
 ) {
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    // Cambios de zona con transición suave de color y posición.
+    val animColor by animateColorAsState(colorIn, tween(700), label = "colorMedidor")
+    val animProgress by animateFloatAsState(progressIn, tween(700), label = "progresoMedidor")
+    val color = animColor
+    val progress = animProgress
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val s = stroke.toPx()

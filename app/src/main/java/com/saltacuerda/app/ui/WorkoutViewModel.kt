@@ -112,6 +112,10 @@ class WorkoutViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch { _config.value = settings.lastConfig.first() }
+        watch.onTogglePause = {
+            val s = _session.value
+            if (s != null && !s.finished) if (s.paused) resume() else pause()
+        }
         watch.start()
         // Busca el reloj periódicamente para mostrar su estado y el ritmo cardiaco en vivo.
         viewModelScope.launch {

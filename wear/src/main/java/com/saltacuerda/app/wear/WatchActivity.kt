@@ -5,7 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +68,16 @@ class WatchActivity : ComponentActivity() {
 
     private var askedPermissions = false
 
+    /** Algunos relojes mandan el botón físico como "stem" en lugar de Atrás. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val stem = keyCode == KeyEvent.KEYCODE_STEM_PRIMARY || keyCode == KeyEvent.KEYCODE_STEM_1
+        if (stem && event?.repeatCount == 0 && workoutActive()) {
+            ExerciseService.requestTogglePause()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     private fun startIfAllowed() {
         val sensorsOk = permissions.take(2).all {
             ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
@@ -74,6 +86,9 @@ class WatchActivity : ComponentActivity() {
     }
 }
 
+private fun workoutActive(): Boolean =
+    ExerciseService.state.value.status.let { it == WatchStatus.RUNNING || it == WatchStatus.PAUSED }
+
 private val Heart = Color(0xFFFF4B5C)
 private val Jump = Color(0xFF3DDC84)
 private val Rest = Color(0xFF4DA3FF)
@@ -81,6 +96,10 @@ private val Rest = Color(0xFF4DA3FF)
 @Composable
 private fun WatchScreen() {
     val state by ExerciseService.state.collectAsStateWithLifecycle()
+    val active = state.status == WatchStatus.RUNNING || state.status == WatchStatus.PAUSED
+
+    // Botón inferior (Atrás) durante el entrenamiento: pausar / continuar en lugar de salir.
+    BackHandler(enabled = active) { ExerciseService.requestTogglePause() }
 
     // Reloj interno para la cuenta regresiva de la fase.
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -132,6 +151,8 @@ private fun WatchScreen() {
             WatchStatus.ERROR -> state.message ?: "Revisa los permisos del sensor"
             WatchStatus.ENDED -> "Abre la app de nuevo para otra sesión"
             WatchStatus.PREPARING -> "Activando el sensor de ritmo cardiaco"
+            WatchStatus.RUNNING -> "Botón inferior: pausa"
+            WatchStatus.PAUSED -> "Botón inferior: continuar"
             else -> null
         }
         if (hint != null) {

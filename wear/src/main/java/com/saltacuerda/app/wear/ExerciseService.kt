@@ -67,6 +67,7 @@ class ExerciseService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         running = true
         startForeground(
             NOTIFICATION_ID,
@@ -80,6 +81,7 @@ class ExerciseService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         running = false
         messageClient.removeListener(messageListener)
         runCatching { exerciseClient.clearUpdateCallbackAsync(updateCallback) }
@@ -97,6 +99,8 @@ class ExerciseService : LifecycleService() {
             dataTypes = listOf(DataType.HEART_RATE_BPM, DataType.STEPS_TOTAL, DataType.REP_COUNT_TOTAL)
                 .filter { it in supported }
                 .toSet()
+            // Galaxy Watch6 Classic: JUMP_ROPE ofrece FC y Rep Count (saltos), pero no pasos.
+            Log.i(TAG, "Ejercicio ${exerciseType.name} con ${dataTypes.joinToString { it.name }}")
             batching = setOf(BatchingMode.HEART_RATE_5_SECONDS)
                 .intersect(caps.supportedBatchingModeOverrides)
 
@@ -280,6 +284,7 @@ class ExerciseService : LifecycleService() {
         private const val IDLE_MINUTES = 15L
         private val LONG_BUZZ = longArrayOf(0, 500)
         private val DOUBLE_BUZZ = longArrayOf(0, 200, 150, 200)
+        private val TAP_BUZZ = longArrayOf(0, 60)
 
         private val _state = MutableStateFlow(WatchUiState())
         val state: StateFlow<WatchUiState> = _state.asStateFlow()
@@ -289,6 +294,17 @@ class ExerciseService : LifecycleService() {
             private set
 
         private fun setState(transform: (WatchUiState) -> WatchUiState) = _state.update(transform)
+
+        private var instance: ExerciseService? = null
+
+        /** Botón inferior: pide al teléfono pausar o continuar; el teléfono responde con PAUSE o RESUME. */
+        fun requestTogglePause() {
+            val service = instance ?: return
+            val s = _state.value
+            if (s.status != WatchStatus.RUNNING && s.status != WatchStatus.PAUSED) return
+            service.vibrate(TAP_BUZZ)
+            service.lifecycleScope.launch { service.send(WearProtocol.TOGGLE_PAUSE, ByteArray(0)) }
+        }
 
         fun start(context: Context) {
             if (!running) context.startForegroundService(Intent(context, ExerciseService::class.java))

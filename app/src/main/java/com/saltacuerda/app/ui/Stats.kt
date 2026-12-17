@@ -39,17 +39,3 @@ fun List<SessionRecord>.streak(today: LocalDate = LocalDate.now()): Int {
     }
     return count
 }
-
-data class Zone(val label: String, val color: Color)
-
-/** Zona de ritmo cardiaco según el % de la FC máxima. */
-fun heartZone(hr: Int, maxHr: Int): Zone {
-    val pct = hr.toFloat() / maxHr
-    return when {
-        pct < 0.6f -> Zone("Ligero", Accent.Rest)
-        pct < 0.7f -> Zone("Moderado", Accent.Jump)
-        pct < 0.8f -> Zone("Aeróbico", Accent.Yellow)
-        pct < 0.9f -> Zone("Intenso", Accent.Calories)
-        else -> Zone("Máximo", Accent.Heart)
-    }
-}
