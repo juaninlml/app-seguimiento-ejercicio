@@ -21,16 +21,17 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
-/** Etapas de Mochi según los días seguidos entrenando. */
-enum class MascotStage(val minDays: Int, val title: String, val message: String) {
-    SLEEPING(0, "Mochi dormido", "Salta hoy para despertarlo"),
-    AWAKE(1, "Mochi despierto", "¡Ya se levantó! Sigue mañana"),
-    JUMPER(3, "Mochi saltarín", "Ya salta contigo. ¡Vas muy bien!"),
-    HACHIMAKI(7, "Mochi hachimaki", "Una semana entera. Se puso su cinta de concentración"),
-    ON_FIRE(14, "Mochi en llamas", "¡Dos semanas! Nadie lo detiene"),
-    LEGEND(30, "Mochi leyenda", "Un mes de racha. Eres una leyenda");
+/** Etapas de Kon, el zorro espíritu, según los días seguidos entrenando. */
+enum class MascotStage(val minDays: Int, val tails: Int, val title: String, val message: String) {
+    SLEEPING(0, 1, "Kon dormido", "Salta hoy para despertarlo"),
+    AWAKE(1, 1, "Kon cachorro", "¡Despertó! Entrena mañana para que crezca"),
+    JUMPER(3, 3, "Kon saltarín", "Ya tiene 3 colas y salta contigo"),
+    HACHIMAKI(7, 5, "Kon de 5 colas", "Una semana entera. Se ganó su cascabel"),
+    ON_FIRE(14, 7, "Kon de 7 colas", "¡Dos semanas! Ya invoca fuegos de zorro"),
+    LEGEND(30, 9, "Kon de 9 colas", "Un mes de racha. Es un zorro legendario");
 
     val next: MascotStage? get() = entries.getOrNull(ordinal + 1)
 
@@ -39,276 +40,315 @@ enum class MascotStage(val minDays: Int, val title: String, val message: String)
     }
 }
 
-private val Body = Color(0xFFFFF4E6)
-private val BodyShade = Color(0xFFF1DCC4)
-private val Outline = Color(0xFF6B4E3D)
-private val Blush = Color(0xFFFF9EAE)
+private class FoxColors(val fur: Color, val shade: Color, val tip: Color)
+
+private val Amber = FoxColors(Color(0xFFF59B4C), Color(0xFFDD7A2E), Color(0xFFFFF7EC))
+private val Celestial = FoxColors(Color(0xFFFFF3DC), Color(0xFFE6D3AE), Color(0xFFFFC93C))
+private val Cream = Color(0xFFFFF7EC)
+private val Ink = Color(0xFF4A2E22)
+private val EarInner = Color(0xFFFFB4A8)
+private val Blush = Color(0xFFFF8FA3)
 private val Rope = Color(0xFFE8452C)
-private val Headband = Color(0xFFD7263D)
+private val Collar = Color(0xFFD7263D)
 private val Gold = Color(0xFFFFC93C)
-private val Flame1 = Color(0xFFFF7A1A)
-private val Flame2 = Color(0xFFFFC93C)
+private val WispOuter = Color(0xFF6FD3FF)
+private val WispInner = Color(0xFFE9FAFF)
 private val Sweat = Color(0xFF7CC6FF)
 
 /**
- * Mochi, la mascota de la racha. Dibujado con Canvas y animado en bucle:
- * respira cuando duerme, rebota cuando está despierto y salta la cuerda desde la etapa "saltarín".
- * @param worried hoy aún no entrenas y la racha está en riesgo (gota de sudor y cejas de preocupación).
+ * Kon, la mascota de la racha: un zorro espíritu (kitsune) original dibujado con Canvas.
+ * Gana colas con la racha; respira cuando duerme, mueve la cola, salta la cuerda desde "saltarín"
+ * y desde las 7 colas lo rodean fuegos de zorro (kitsunebi).
+ * @param worried hoy aún no entrenas y la racha está en riesgo.
  */
 @Composable
 fun Mascot(stage: MascotStage, worried: Boolean, modifier: Modifier = Modifier) {
-    val loop = rememberInfiniteTransition(label = "mochi")
+    val loop = rememberInfiniteTransition(label = "kon")
     val periodMs = when (stage) {
-        MascotStage.SLEEPING -> 2600
-        MascotStage.AWAKE -> 1400
+        MascotStage.SLEEPING -> 2800
+        MascotStage.AWAKE -> 1300
         else -> 760
     }
-    // Fase 0..1 del ciclo (rebote o respiración).
-    val t by loop.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(periodMs, easing = LinearEasing)),
-        label = "ciclo",
-    )
-    // Parpadeo ocasional.
+    val t by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "ciclo")
+    val wag by loop.animateFloat(-1f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "cola")
+    val orbit by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "fuegos")
     val blink by loop.animateFloat(
-        initialValue = 0f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
+        0f, 0f,
+        infiniteRepeatable(
             keyframes {
-                durationMillis = 3600
+                durationMillis = 3800
                 0f at 0
-                0f at 3300
-                1f at 3420
-                0f at 3560
+                0f at 3500
+                1f at 3620
+                0f at 3760
             },
-            RepeatMode.Restart,
         ),
         label = "parpadeo",
-    )
-    // Parpadeo de las llamas.
-    val flicker by loop.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "llamas",
     )
 
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val ground = h * 0.92f
+        val colors = if (stage == MascotStage.LEGEND) Celestial else Amber
+        val sleeping = stage == MascotStage.SLEEPING
         val jumping = stage.ordinal >= MascotStage.JUMPER.ordinal
 
-        // Altura del salto (0 en el suelo) y aplastamiento al caer.
         val hop = when (stage) {
             MascotStage.SLEEPING -> 0f
-            MascotStage.AWAKE -> abs(sin(t * PI)).toFloat() * 0.06f
-            else -> abs(sin(t * PI)).toFloat() * 0.16f
+            MascotStage.AWAKE -> abs(sin(t * PI)).toFloat() * 0.04f
+            else -> abs(sin(t * PI)).toFloat() * 0.12f
         }
-        val squash = when (stage) {
-            MascotStage.SLEEPING -> sin(t * 2 * PI).toFloat() * 0.03f // respiración
-            else -> (1f - abs(sin(t * PI)).toFloat()).let { if (it > 0.8f) (it - 0.8f) * 0.5f else 0f }
-        }
+        val breath = if (sleeping) sin(t * 2 * PI).toFloat() * 0.015f else 0f
+        val lift = hop * h
 
-        val bodyW = w * 0.60f * (1f + squash)
-        val bodyH = h * 0.54f * (1f - squash)
+        val ground = h * 0.93f
+        val bottom = ground - lift
+        val bodyW = w * 0.40f
+        val bodyH = h * (0.27f + breath)
+        val bodyTop = bottom - bodyH
         val cx = w / 2
-        val bottom = ground - hop * h
-        val top = bottom - bodyH
-        val cy = top + bodyH * 0.55f
+        val headW = w * 0.52f
+        val headH = h * 0.36f
+        val hy = bodyTop - h * (if (sleeping) 0.08f else 0.11f)
 
-        // Sombra en el suelo (se encoge al subir).
-        val shadowW = bodyW * (0.9f - hop * 1.5f)
-        drawOval(
-            Color.Black.copy(alpha = 0.18f),
-            topLeft = Offset(cx - shadowW / 2, ground - h * 0.02f),
-            size = Size(shadowW, h * 0.05f),
-        )
-
-        // Aura de fuego (detrás del cuerpo).
-        if (stage.ordinal >= MascotStage.ON_FIRE.ordinal) {
-            drawFlames(cx, bottom, bodyW, bodyH, flicker)
-        }
-
-        // Cuerda por detrás en la mitad del ciclo en que pasa por encima de la cabeza.
-        val ropePhase = t // 0 = bajo los pies (salto en el punto alto), 0.5 = sobre la cabeza
-        val ropeBehind = jumping && ropePhase in 0.25f..0.75f
-        if (ropeBehind) drawRope(cx, top, bottom, bodyW, ropePhase, h)
-
-        // Cuerpo: mochi con forma de gota achatada.
-        val body = Path().apply {
-            moveTo(cx - bodyW / 2, bottom - bodyH * 0.18f)
-            cubicTo(cx - bodyW / 2, top - bodyH * 0.25f, cx + bodyW / 2, top - bodyH * 0.25f, cx + bodyW / 2, bottom - bodyH * 0.18f)
-            cubicTo(cx + bodyW / 2, bottom + bodyH * 0.02f, cx - bodyW / 2, bottom + bodyH * 0.02f, cx - bodyW / 2, bottom - bodyH * 0.18f)
-            close()
-        }
-        drawPath(body, Brush.verticalGradient(listOf(Body, BodyShade), startY = top, endY = bottom))
-        drawPath(body, Outline, style = Stroke(width = w * 0.018f))
-
-        // Cinta (hachimaki).
-        if (stage.ordinal >= MascotStage.HACHIMAKI.ordinal) {
-            val bandY = top + bodyH * 0.24f
-            drawLine(Headband, Offset(cx - bodyW * 0.40f, bandY + bodyH * 0.03f), Offset(cx + bodyW * 0.40f, bandY), strokeWidth = bodyH * 0.11f, cap = StrokeCap.Round)
-            val tail = Path().apply {
-                moveTo(cx + bodyW * 0.40f, bandY)
-                quadraticTo(cx + bodyW * 0.62f, bandY - bodyH * 0.08f + sin(t * 2 * PI).toFloat() * bodyH * 0.05f, cx + bodyW * 0.70f, bandY + bodyH * 0.10f)
-            }
-            drawPath(tail, Headband, style = Stroke(width = bodyH * 0.07f, cap = StrokeCap.Round))
-            drawCircle(Color.White, radius = bodyH * 0.035f, center = Offset(cx, bandY + bodyH * 0.015f))
-        }
-
-        // Corona.
+        // Aura dorada (leyenda).
         if (stage == MascotStage.LEGEND) {
-            val cw = bodyW * 0.42f
-            val base = top + bodyH * 0.06f
-            val crown = Path().apply {
-                moveTo(cx - cw / 2, base)
-                lineTo(cx - cw / 2, base - cw * 0.45f)
-                lineTo(cx - cw / 4, base - cw * 0.2f)
-                lineTo(cx, base - cw * 0.55f)
-                lineTo(cx + cw / 4, base - cw * 0.2f)
-                lineTo(cx + cw / 2, base - cw * 0.45f)
-                lineTo(cx + cw / 2, base)
-                close()
-            }
-            drawPath(crown, Gold)
-            drawPath(crown, Outline, style = Stroke(width = w * 0.012f))
-        }
-
-        // Cara.
-        val eyeY = cy - bodyH * 0.02f
-        val eyeDx = bodyW * 0.17f
-        val eyeR = bodyH * 0.055f
-        val ink = Outline
-        val closed = stage == MascotStage.SLEEPING || blink > 0.5f
-        for (side in listOf(-1f, 1f)) {
-            val ex = cx + side * eyeDx
-            if (closed) {
-                // Ojos cerrados: arco hacia abajo (dormido) o línea (parpadeo).
-                val arc = Path().apply {
-                    moveTo(ex - eyeR, eyeY)
-                    quadraticTo(ex, eyeY + eyeR * (if (stage == MascotStage.SLEEPING) 0.9f else 0.2f), ex + eyeR, eyeY)
-                }
-                drawPath(arc, ink, style = Stroke(width = w * 0.016f, cap = StrokeCap.Round))
-            } else {
-                drawCircle(ink, radius = eyeR, center = Offset(ex, eyeY))
-                drawCircle(Color.White, radius = eyeR * 0.35f, center = Offset(ex + eyeR * 0.3f, eyeY - eyeR * 0.35f))
-            }
-            if (worried) {
-                // Cejas de preocupación.
-                drawLine(
-                    ink,
-                    Offset(ex - side * eyeR * 1.1f, eyeY - eyeR * 2.0f),
-                    Offset(ex + side * eyeR * 0.9f, eyeY - eyeR * 2.6f),
-                    strokeWidth = w * 0.014f,
-                    cap = StrokeCap.Round,
-                )
-            }
-            // Mejillas.
-            drawOval(
-                Blush.copy(alpha = if (stage == MascotStage.SLEEPING) 0.45f else 0.8f),
-                topLeft = Offset(ex + side * eyeR * 0.6f - eyeR * 1.1f, eyeY + eyeR * 1.4f),
-                size = Size(eyeR * 2.2f, eyeR * 1.2f),
+            drawCircle(
+                Brush.radialGradient(listOf(Gold.copy(alpha = 0.55f), Color.Transparent), Offset(cx, hy + h * 0.12f), w * 0.5f),
+                radius = w * 0.5f,
+                center = Offset(cx, hy + h * 0.12f),
             )
         }
-        // Boca.
-        val mouthY = eyeY + eyeR * 2.0f
-        val mouth = Path()
-        when {
-            stage == MascotStage.SLEEPING -> {
-                mouth.addOval(androidx.compose.ui.geometry.Rect(Offset(cx, mouthY + eyeR * 0.3f), eyeR * 0.45f))
-                drawPath(mouth, ink, style = Stroke(width = w * 0.013f))
+
+        // Sombra.
+        val shadowW = bodyW * (1.3f - hop * 2f)
+        drawOval(Color.Black.copy(alpha = 0.18f), Offset(cx - shadowW / 2, ground - h * 0.015f), Size(shadowW, h * 0.04f))
+
+        // Fuegos de zorro por detrás.
+        val wisps = stage.ordinal >= MascotStage.ON_FIRE.ordinal
+        if (wisps) drawWisps(cx, hy + h * 0.15f, w, h, orbit, front = false)
+
+        // Colas (detrás del cuerpo), en abanico.
+        if (!sleeping) {
+            val n = stage.tails
+            val base = Offset(cx, bottom - bodyH * 0.45f)
+            val length = h * (0.36f + 0.008f * n)
+            val spread = if (n == 1) 0f else 190f
+            for (i in 0 until n) {
+                val angle = if (n == 1) 50f else -spread / 2 + spread * i / (n - 1)
+                drawTail(base, angle + wag * (if (n == 1) 14f else 5f), length, w * 0.13f, colors)
             }
-            worried -> {
-                mouth.moveTo(cx - eyeR * 0.9f, mouthY + eyeR * 0.5f)
-                mouth.quadraticTo(cx, mouthY - eyeR * 0.1f, cx + eyeR * 0.9f, mouthY + eyeR * 0.5f)
-                drawPath(mouth, ink, style = Stroke(width = w * 0.015f, cap = StrokeCap.Round))
+        }
+
+        // Cuerda por detrás en la mitad del giro.
+        val ropeBehind = jumping && t in 0.25f..0.75f
+        if (ropeBehind) drawRope(cx, bodyW, bodyTop, bodyH, bottom, hy - headH * 0.9f, t, h)
+
+        // Cuerpo y pecho.
+        drawOval(colors.fur, Offset(cx - bodyW / 2, bodyTop), Size(bodyW, bodyH * 1.05f))
+        drawOval(Cream, Offset(cx - bodyW * 0.26f, bodyTop + bodyH * 0.12f), Size(bodyW * 0.52f, bodyH * 0.7f))
+        // Patas delanteras.
+        for (side in listOf(-1f, 1f)) {
+            drawOval(Cream, Offset(cx + side * bodyW * 0.2f - w * 0.06f, bottom - h * 0.045f), Size(w * 0.12f, h * 0.06f))
+        }
+
+        // Cola enroscada al frente cuando duerme.
+        if (sleeping) {
+            drawTail(Offset(cx + bodyW * 0.5f, bottom - h * 0.07f), -96f, w * 0.40f, w * 0.11f, colors)
+        }
+
+        // Collar rojo con cascabel.
+        if (stage.ordinal >= MascotStage.HACHIMAKI.ordinal) {
+            val cy = bodyTop + bodyH * 0.1f
+            val collar = Path().apply {
+                moveTo(cx - bodyW * 0.38f, cy - h * 0.01f)
+                quadraticTo(cx, cy + h * 0.05f, cx + bodyW * 0.38f, cy - h * 0.01f)
             }
-            else -> {
-                mouth.moveTo(cx - eyeR * 1.0f, mouthY)
-                mouth.quadraticTo(cx, mouthY + eyeR * 1.4f, cx + eyeR * 1.0f, mouthY)
-                drawPath(mouth, ink, style = Stroke(width = w * 0.015f, cap = StrokeCap.Round))
+            drawPath(collar, Collar, style = Stroke(width = h * 0.03f, cap = StrokeCap.Round))
+            drawCircle(Gold, radius = h * 0.028f, center = Offset(cx, cy + h * 0.045f))
+            drawLine(Ink, Offset(cx - h * 0.012f, cy + h * 0.05f), Offset(cx + h * 0.012f, cy + h * 0.05f), strokeWidth = h * 0.006f)
+        }
+
+        // Cabeza: orejas, cara y mejillas esponjosas.
+        drawHead(cx, hy, headW, headH, colors, worried, sleeping || blink > 0.5f, sleeping, h)
+
+        // Fuegos por delante.
+        if (wisps) drawWisps(cx, hy + h * 0.15f, w, h, orbit, front = true)
+
+        // Cuerda por delante y patas sujetándola.
+        if (jumping) {
+            if (!ropeBehind) drawRope(cx, bodyW, bodyTop, bodyH, bottom, hy - headH * 0.9f, t, h)
+            for (side in listOf(-1f, 1f)) {
+                val p = Offset(cx + side * bodyW * 0.56f, bodyTop + bodyH * 0.5f)
+                drawCircle(colors.fur, radius = h * 0.035f, center = p)
+                drawCircle(Cream, radius = h * 0.022f, center = p)
             }
         }
 
         // Gota de sudor.
         if (worried) {
-            val sx = cx + bodyW * 0.36f
-            val sy = top + bodyH * 0.30f + sin(t * 2 * PI).toFloat() * bodyH * 0.02f
+            val sx = cx + headW * 0.42f
+            val sy = hy - headH * 0.1f + sin(t * 2 * PI).toFloat() * h * 0.01f
             val drop = Path().apply {
-                moveTo(sx, sy - bodyH * 0.10f)
-                quadraticTo(sx + bodyH * 0.07f, sy, sx, sy + bodyH * 0.05f)
-                quadraticTo(sx - bodyH * 0.07f, sy, sx, sy - bodyH * 0.10f)
+                moveTo(sx, sy - h * 0.05f)
+                quadraticTo(sx + h * 0.035f, sy, sx, sy + h * 0.025f)
+                quadraticTo(sx - h * 0.035f, sy, sx, sy - h * 0.05f)
             }
             drawPath(drop, Sweat)
         }
 
-        // Zzz cuando duerme.
-        if (stage == MascotStage.SLEEPING) {
+        // Zzz.
+        if (sleeping) {
             for (i in 0..2) {
-                val p = ((t + i / 3f) % 1f)
-                val zx = cx + bodyW * 0.40f + p * w * 0.12f
-                val zy = top - p * h * 0.22f
-                val s = h * (0.035f + i * 0.012f)
+                val p = (t + i / 3f) % 1f
+                val zx = cx + headW * 0.45f + p * w * 0.1f
+                val zy = hy - headH * 0.5f - p * h * 0.2f
+                val s = h * (0.03f + i * 0.01f)
                 val z = Path().apply {
-                    moveTo(zx, zy)
-                    lineTo(zx + s, zy)
-                    lineTo(zx, zy + s)
-                    lineTo(zx + s, zy + s)
+                    moveTo(zx, zy); lineTo(zx + s, zy); lineTo(zx, zy + s); lineTo(zx + s, zy + s)
                 }
-                drawPath(z, ink.copy(alpha = 1f - p), style = Stroke(width = w * 0.012f, cap = StrokeCap.Round))
-            }
-        }
-
-        // Manos con los mangos de la cuerda y la cuerda por delante.
-        if (jumping) {
-            if (!ropeBehind) drawRope(cx, top, bottom, bodyW, ropePhase, h)
-            for (side in listOf(-1f, 1f)) {
-                drawCircle(Body, radius = bodyH * 0.075f, center = Offset(cx + side * bodyW * 0.52f, cy + bodyH * 0.12f))
-                drawCircle(Outline, radius = bodyH * 0.075f, center = Offset(cx + side * bodyW * 0.52f, cy + bodyH * 0.12f), style = Stroke(width = w * 0.012f))
+                drawPath(z, Ink.copy(alpha = 1f - p), style = Stroke(width = w * 0.012f, cap = StrokeCap.Round))
             }
         }
     }
 }
 
-/** Cuerda: curva entre las manos que gira de los pies (fase 0) a sobre la cabeza (fase 0.5). */
-private fun DrawScope.drawRope(cx: Float, top: Float, bottom: Float, bodyW: Float, phase: Float, h: Float) {
-    val handY = top + (bottom - top) * 0.67f
-    val left = Offset(cx - bodyW * 0.52f, handY)
-    val right = Offset(cx + bodyW * 0.52f, handY)
-    // Altura del punto de control: abajo de los pies ↔ arriba de la cabeza.
-    val lowY = bottom + h * 0.14f
-    val highY = top - h * 0.30f
-    val k = (1f - kotlin.math.cos(phase * 2 * PI).toFloat()) / 2f // 0 abajo, 1 arriba
+/** Cola esponjosa con punta clara. [angle] en grados: 0 = hacia arriba, positivo = hacia la derecha. */
+private fun DrawScope.drawTail(base: Offset, angle: Float, length: Float, width: Float, colors: FoxColors) {
+    val a = Math.toRadians(angle.toDouble())
+    val d = Offset(sin(a).toFloat(), -cos(a).toFloat())
+    val p = Offset(-d.y, d.x)
+    fun at(along: Float, across: Float) =
+        Offset(base.x + d.x * along * length + p.x * across * width, base.y + d.y * along * length + p.y * across * width)
+    val tip = at(1f, 0f)
+    val tail = Path().apply {
+        moveTo(at(0f, 0.25f).x, at(0f, 0.25f).y)
+        cubicTo(at(0.3f, 0.75f).x, at(0.3f, 0.75f).y, at(0.85f, 0.65f).x, at(0.85f, 0.65f).y, tip.x, tip.y)
+        cubicTo(at(0.85f, -0.65f).x, at(0.85f, -0.65f).y, at(0.3f, -0.75f).x, at(0.3f, -0.75f).y, at(0f, -0.25f).x, at(0f, -0.25f).y)
+        close()
+    }
+    drawPath(tail, Brush.linearGradient(listOf(colors.shade, colors.fur), base, tip))
+    val tipPath = Path().apply {
+        moveTo(at(0.7f, 0.5f).x, at(0.7f, 0.5f).y)
+        cubicTo(at(0.85f, 0.55f).x, at(0.85f, 0.55f).y, at(0.97f, 0.25f).x, at(0.97f, 0.25f).y, tip.x, tip.y)
+        cubicTo(at(0.97f, -0.25f).x, at(0.97f, -0.25f).y, at(0.85f, -0.55f).x, at(0.85f, -0.55f).y, at(0.7f, -0.5f).x, at(0.7f, -0.5f).y)
+        quadraticTo(at(0.74f, 0f).x, at(0.74f, 0f).y, at(0.7f, 0.5f).x, at(0.7f, 0.5f).y)
+        close()
+    }
+    drawPath(tipPath, colors.tip)
+}
+
+private fun DrawScope.drawHead(
+    cx: Float, hy: Float, headW: Float, headH: Float,
+    colors: FoxColors, worried: Boolean, eyesClosed: Boolean, sleeping: Boolean, h: Float,
+) {
+    // Orejas (caídas si está preocupado o dormido).
+    val droop = worried || sleeping
+    for (side in listOf(-1f, 1f)) {
+        val outer = Offset(cx + side * headW * 0.44f, hy - headH * 0.05f)
+        val inner = Offset(cx + side * headW * 0.08f, hy - headH * 0.40f)
+        val tip = if (droop) Offset(cx + side * headW * 0.62f, hy - headH * 0.55f) else Offset(cx + side * headW * 0.40f, hy - headH * 0.92f)
+        val ear = Path().apply { moveTo(outer.x, outer.y); lineTo(tip.x, tip.y); lineTo(inner.x, inner.y); close() }
+        drawPath(ear, colors.fur)
+        val mid = Offset((outer.x + inner.x) / 2, (outer.y + inner.y) / 2)
+        val innerEar = Path().apply {
+            moveTo(mid.x + (outer.x - mid.x) * 0.55f, mid.y + (outer.y - mid.y) * 0.55f)
+            lineTo(tip.x + (mid.x - tip.x) * 0.22f, tip.y + (mid.y - tip.y) * 0.22f)
+            lineTo(mid.x + (inner.x - mid.x) * 0.55f, mid.y + (inner.y - mid.y) * 0.55f)
+            close()
+        }
+        drawPath(innerEar, EarInner)
+    }
+    // Cabeza con mejillas esponjosas.
+    drawOval(colors.fur, Offset(cx - headW / 2, hy - headH / 2), Size(headW, headH))
+    for (side in listOf(-1f, 1f)) {
+        val fluff = Path().apply {
+            moveTo(cx + side * headW * 0.30f, hy + headH * 0.05f)
+            lineTo(cx + side * headW * 0.60f, hy + headH * 0.22f)
+            lineTo(cx + side * headW * 0.32f, hy + headH * 0.42f)
+            close()
+        }
+        drawPath(fluff, Cream)
+    }
+    // Máscara clara de la cara.
+    drawOval(Cream, Offset(cx - headW * 0.36f, hy - headH * 0.02f), Size(headW * 0.72f, headH * 0.5f))
+
+    // Ojos.
+    val eyeY = hy + headH * 0.02f
+    val eyeDx = headW * 0.2f
+    val r = h * 0.03f
+    for (side in listOf(-1f, 1f)) {
+        val ex = cx + side * eyeDx
+        if (eyesClosed) {
+            val arc = Path().apply {
+                moveTo(ex - r, eyeY)
+                quadraticTo(ex, eyeY + r * (if (sleeping) 0.9f else 0.2f), ex + r, eyeY)
+            }
+            drawPath(arc, Ink, style = Stroke(width = h * 0.014f, cap = StrokeCap.Round))
+        } else {
+            drawOval(Ink, Offset(ex - r * 0.9f, eyeY - r * 1.15f), Size(r * 1.8f, r * 2.3f))
+            drawCircle(Color.White, radius = r * 0.35f, center = Offset(ex + r * 0.3f, eyeY - r * 0.45f))
+        }
+        if (worried) {
+            drawLine(
+                Ink,
+                Offset(ex - side * r * 1.2f, eyeY - r * 2.0f),
+                Offset(ex + side * r * 0.9f, eyeY - r * 2.7f),
+                strokeWidth = h * 0.012f,
+                cap = StrokeCap.Round,
+            )
+        }
+        drawOval(
+            Blush.copy(alpha = if (sleeping) 0.4f else 0.75f),
+            Offset(cx + side * headW * 0.3f - r * 1.1f, eyeY + r * 1.5f),
+            Size(r * 2.2f, r * 1.1f),
+        )
+    }
+    // Nariz y boca en forma de "w".
+    val noseY = hy + headH * 0.16f
+    drawOval(Ink, Offset(cx - h * 0.018f, noseY - h * 0.011f), Size(h * 0.036f, h * 0.022f))
+    val mouth = Path().apply {
+        if (worried) {
+            moveTo(cx - r * 0.9f, noseY + r * 1.4f)
+            quadraticTo(cx, noseY + r * 0.6f, cx + r * 0.9f, noseY + r * 1.4f)
+        } else {
+            moveTo(cx - r * 1.1f, noseY + r * 0.6f)
+            quadraticTo(cx - r * 0.55f, noseY + r * 1.4f, cx, noseY + r * 0.5f)
+            quadraticTo(cx + r * 0.55f, noseY + r * 1.4f, cx + r * 1.1f, noseY + r * 0.6f)
+        }
+    }
+    drawPath(mouth, Ink, style = Stroke(width = h * 0.011f, cap = StrokeCap.Round))
+}
+
+/** Cuerda entre las patas que gira de los pies (fase 0) a sobre la cabeza (fase 0.5). */
+private fun DrawScope.drawRope(cx: Float, bodyW: Float, bodyTop: Float, bodyH: Float, bottom: Float, topY: Float, phase: Float, h: Float) {
+    val handY = bodyTop + bodyH * 0.5f
+    val lowY = bottom + h * 0.1f
+    val highY = topY - h * 0.05f
+    val k = (1f - cos(phase * 2 * PI).toFloat()) / 2f
     val ctrlY = lowY + (highY - lowY) * k
     val path = Path().apply {
-        moveTo(left.x, left.y)
-        quadraticTo(cx, ctrlY, right.x, right.y)
+        moveTo(cx - bodyW * 0.56f, handY)
+        quadraticTo(cx, ctrlY, cx + bodyW * 0.56f, handY)
     }
-    drawPath(path, Rope, style = Stroke(width = h * 0.022f, cap = StrokeCap.Round))
+    drawPath(path, Rope, style = Stroke(width = h * 0.02f, cap = StrokeCap.Round))
 }
 
-/** Tres llamas que parpadean detrás de Mochi. */
-private fun DrawScope.drawFlames(cx: Float, bottom: Float, bodyW: Float, bodyH: Float, flicker: Float) {
-    listOf(-0.42f to 0.75f, 0f to 1.0f, 0.42f to 0.75f).forEachIndexed { i, (dx, scale) ->
-        val f = if (i % 2 == 0) flicker else 1f - flicker
-        val fh = bodyH * (0.95f + f * 0.15f) * scale
-        val fw = bodyW * 0.38f * scale
-        val x = cx + dx * bodyW
-        val outer = Path().apply {
-            moveTo(x - fw / 2, bottom - bodyH * 0.1f)
-            quadraticTo(x - fw * 0.6f, bottom - fh * 0.6f, x, bottom - fh * 1.15f)
-            quadraticTo(x + fw * 0.6f, bottom - fh * 0.6f, x + fw / 2, bottom - bodyH * 0.1f)
-            close()
+/** Tres fuegos de zorro azules que orbitan; se dibujan en dos pasadas (detrás y delante). */
+private fun DrawScope.drawWisps(cx: Float, cy: Float, w: Float, h: Float, orbit: Float, front: Boolean) {
+    for (i in 0..2) {
+        val a = (orbit + i / 3f) * 2 * PI
+        val inFront = sin(a) > 0
+        if (inFront != front) continue
+        val x = cx + cos(a).toFloat() * w * 0.42f
+        val y = cy + sin(a).toFloat() * h * 0.08f
+        val s = h * (if (inFront) 0.075f else 0.06f)
+        val flame = Path().apply {
+            moveTo(x, y - s * 1.6f)
+            quadraticTo(x + s * 0.9f, y - s * 0.2f, x, y + s * 0.6f)
+            quadraticTo(x - s * 0.9f, y - s * 0.2f, x, y - s * 1.6f)
         }
-        drawPath(outer, Flame1.copy(alpha = 0.85f))
-        val inner = Path().apply {
-            moveTo(x - fw / 4, bottom - bodyH * 0.1f)
-            quadraticTo(x - fw * 0.3f, bottom - fh * 0.5f, x, bottom - fh * 0.85f)
-            quadraticTo(x + fw * 0.3f, bottom - fh * 0.5f, x + fw / 4, bottom - bodyH * 0.1f)
-            close()
-        }
-        drawPath(inner, Flame2.copy(alpha = 0.9f))
+        drawPath(flame, WispOuter.copy(alpha = if (inFront) 0.95f else 0.6f))
+        drawCircle(WispInner, radius = s * 0.3f, center = Offset(x, y + s * 0.05f))
     }
 }
