@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -42,6 +43,7 @@ fun AppSettingsSection(
     onChange: (AppPrefs) -> Unit,
     onPreviewVoice: (VoiceStyle) -> Unit,
     missingVoices: List<String>,
+    onTestWeekly: () -> Unit = {},
 ) {
     SectionTitle("Voz del entrenador")
     AppCard {
@@ -118,6 +120,26 @@ fun AppSettingsSection(
                     Switch(checked = prefs.dynamicColor, onCheckedChange = { onChange(prefs.copy(dynamicColor = it)) })
                 }
             }
+        }
+    }
+
+    SectionTitle("Resumen semanal")
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = Accent.Calories)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Aviso los domingos", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "A las 8 pm, con tus calorías, minutos y días activos de la semana",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = prefs.weeklySummary, onCheckedChange = { onChange(prefs.copy(weeklySummary = it)) })
+        }
+        if (prefs.weeklySummary) {
+            TextButton(onClick = onTestWeekly, modifier = Modifier.padding(top = 4.dp)) { Text("Enviar un aviso de prueba ahora") }
         }
     }
 }

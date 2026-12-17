@@ -29,7 +29,15 @@ data class SessionRecord(
     val jumps: Long? = null,
     /** Fracción de calorías calculadas con ritmo cardiaco (0–1). */
     val heartRateShare: Double = 0.0,
-)
+    /** Pulso cada [HR_SAMPLE_SEC] s de tiempo activo; 0 = sin dato. Vacío en sesiones antiguas. */
+    val hrSamples: List<Int> = emptyList(),
+    /** Segundos en cada zona de pulso: índice 0 = reposo, 1–5 = zonas. Vacío si no hubo pulso. */
+    val zoneSec: List<Int> = emptyList(),
+) {
+    companion object {
+        const val HR_SAMPLE_SEC = 5
+    }
+}
 
 /** Historial de entrenamientos en un archivo JSON local. */
 class HistoryRepository(context: Context, private val scope: CoroutineScope) {
@@ -56,13 +64,17 @@ class HistoryRepository(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun read(): List<SessionRecord> = try {
-        if (!file.exists()) emptyList()
-        else JSONArray(file.readText()).let { arr -> List(arr.length()) { arr.getJSONObject(it).toRecord() } }
-    } catch (e: Exception) {
-        Log.w(TAG, "Historial ilegible; se empieza vacío", e)
-        emptyList()
+    fun delete(startedAtMs: Long) {
+        scope.launch(Dispatchers.IO) {
+            mutex.withLock {
+                val updated = _sessions.value.filterNot { it.startedAtMs == startedAtMs }
+                _sessions.value = updated
+                write(updated)
+            }
+        }
     }
+
+    private fun read(): List<SessionRecord> = readFile(file)
 
     private fun write(list: List<SessionRecord>) {
         val arr = JSONArray()
@@ -73,6 +85,8 @@ class HistoryRepository(context: Context, private val scope: CoroutineScope) {
     }
 
     private fun SessionRecord.toJson() = JSONObject().apply {
+        if (hrSamples.isNotEmpty()) put("hrSamples", JSONArray(hrSamples))
+        if (zoneSec.isNotEmpty()) put("zoneSec", JSONArray(zoneSec))
         put("startedAtMs", startedAtMs)
         put("activeSec", activeSec)
         put("jumpSec", jumpSec)
@@ -87,7 +101,24 @@ class HistoryRepository(context: Context, private val scope: CoroutineScope) {
         put("heartRateShare", heartRateShare)
     }
 
-    private fun JSONObject.toRecord() = SessionRecord(
+    companion object {
+        private const val TAG = "HistoryRepository"
+        private const val MAX_SESSIONS = 500
+
+        /** Lectura directa (p. ej. desde el aviso semanal, sin la app abierta). */
+        fun readAll(context: Context): List<SessionRecord> = readFile(File(context.filesDir, "historial.json"))
+
+        private fun readFile(file: File): List<SessionRecord> = try {
+            if (!file.exists()) emptyList()
+            else JSONArray(file.readText()).let { arr -> List(arr.length()) { arr.getJSONObject(it).toRecord() } }
+        } catch (e: Exception) {
+            Log.w(TAG, "Historial ilegible; se empieza vacío", e)
+            emptyList()
+        }
+
+        private fun JSONArray?.ints(): List<Int> = if (this == null) emptyList() else List(length()) { optInt(it) }
+
+        private fun JSONObject.toRecord() = SessionRecord(
         startedAtMs = getLong("startedAtMs"),
         activeSec = getInt("activeSec"),
         jumpSec = getInt("jumpSec"),
@@ -100,10 +131,8 @@ class HistoryRepository(context: Context, private val scope: CoroutineScope) {
         steps = if (has("steps")) getLong("steps") else null,
         jumps = if (has("jumps")) getLong("jumps") else null,
         heartRateShare = optDouble("heartRateShare", 0.0),
+        hrSamples = optJSONArray("hrSamples").ints(),
+        zoneSec = optJSONArray("zoneSec").ints(),
     )
-
-    private companion object {
-        const val TAG = "HistoryRepository"
-        const val MAX_SESSIONS = 500
     }
 }

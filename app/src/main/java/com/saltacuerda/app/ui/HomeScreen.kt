@@ -70,6 +70,7 @@ fun HomeScreen(
     onProfile: () -> Unit,
     onHistory: () -> Unit,
     onRefreshWatch: () -> Unit,
+    onOpenSession: (SessionRecord) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val today = remember { LocalDate.now() }
@@ -103,7 +104,7 @@ fun HomeScreen(
                     TextButton(onClick = onHistory) { Text("Ver todo", color = Accent.Jump) }
                 }
             }
-            items(sessions.take(3), key = { it.startedAtMs }) { SessionRow(it) }
+            items(sessions.take(3), key = { it.startedAtMs }) { SessionRow(it, onClick = { onOpenSession(it) }) }
         }
         item { NavBarSpacer() }
     }

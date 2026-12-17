@@ -26,6 +26,8 @@ data class AppPrefs(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Usar los colores del fondo de pantalla (Material You, Android 12+). */
     val dynamicColor: Boolean = true,
+    /** Aviso con el resumen de la semana los domingos a las 20:00. */
+    val weeklySummary: Boolean = true,
 )
 
 /** Guarda el perfil y la última configuración de entrenamiento en el teléfono. */
@@ -49,6 +51,7 @@ class SettingsRepository(private val context: Context) {
             voice = p[VOICE]?.let { runCatching { VoiceStyle.valueOf(it) }.getOrNull() } ?: d.voice,
             theme = p[THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.theme,
             dynamicColor = p[DYNAMIC] ?: d.dynamicColor,
+            weeklySummary = p[WEEKLY] ?: d.weeklySummary,
         )
     }
 
@@ -57,6 +60,7 @@ class SettingsRepository(private val context: Context) {
             it[VOICE] = prefs.voice.name
             it[THEME] = prefs.theme.name
             it[DYNAMIC] = prefs.dynamicColor
+            it[WEEKLY] = prefs.weeklySummary
         }
     }
 
@@ -98,5 +102,6 @@ class SettingsRepository(private val context: Context) {
         val VOICE = stringPreferencesKey("voz")
         val THEME = stringPreferencesKey("tema")
         val DYNAMIC = booleanPreferencesKey("colores_dinamicos")
+        val WEEKLY = booleanPreferencesKey("resumen_semanal")
     }
 }

@@ -13,6 +13,7 @@ import com.saltacuerda.app.data.HistoryRepository
 import com.saltacuerda.app.data.SessionRecord
 import com.saltacuerda.app.data.AppPrefs
 import com.saltacuerda.app.data.SettingsRepository
+import com.saltacuerda.app.domain.Calories
 import com.saltacuerda.app.domain.Lang
 import com.saltacuerda.app.domain.VoiceStyle
 import com.saltacuerda.app.domain.Cue
@@ -109,6 +110,9 @@ class WorkoutViewModel(app: Application) : AndroidViewModel(app) {
     private var nextCue = 0
     private var meter: SessionMeter? = null
     private var lastSegmentStart = -1
+    /** Pulso cada 5 s de tiempo activo y segundos por zona, para el detalle del entrenamiento. */
+    private val hrSamples = mutableListOf<Int>()
+    private val zoneSec = DoubleArray(6)
 
     init {
         viewModelScope.launch { _config.value = settings.lastConfig.first() }
@@ -165,6 +169,8 @@ class WorkoutViewModel(app: Application) : AndroidViewModel(app) {
         accumulatedSec = 0.0
         nextCue = 0
         lastSegmentStart = -1
+        hrSamples.clear()
+        zoneSec.fill(0.0)
         meter = SessionMeter(profile, config.intensity)
         runningSince = SystemClock.elapsedRealtime()
         _session.value = Session(WorkoutPlan(config), profile, startedAtMs = System.currentTimeMillis())
@@ -205,6 +211,7 @@ class WorkoutViewModel(app: Application) : AndroidViewModel(app) {
             val overlap = min(elapsed, seg.endSec.toDouble()) - max(s.elapsedSec, seg.startSec.toDouble())
             if (overlap > 0) m.add(seg.type, overlap, hr)
         }
+        recordHeartRate(s, elapsed, hr)
         val phone = currentPhoneSteps()
         val steps = w.steps ?: phone
         return s.copy(
@@ -222,6 +229,14 @@ class WorkoutViewModel(app: Application) : AndroidViewModel(app) {
             },
             jumps = w.reps,
         )
+    }
+
+    private fun recordHeartRate(s: Session, elapsed: Double, hr: Int?) {
+        val from = max(s.elapsedSec, WorkoutPlan.PREP_SEC.toDouble())
+        if (elapsed <= from) return
+        if (hr != null) zoneSec[heartZone(hr, Calories.maxHeartRate(s.profile)).number] += elapsed - from
+        val active = elapsed - WorkoutPlan.PREP_SEC
+        while (hrSamples.size * SessionRecord.HR_SAMPLE_SEC <= active) hrSamples += hr ?: 0
     }
 
     private fun currentPhoneSteps(): Long? =
@@ -306,10 +321,14 @@ class WorkoutViewModel(app: Application) : AndroidViewModel(app) {
                     steps = done.steps,
                     jumps = done.jumps,
                     heartRateShare = done.heartRateShare,
+                    hrSamples = if (hrSamples.any { it > 0 }) hrSamples.toList() else emptyList(),
+                    zoneSec = if (zoneSec.any { it > 0 }) zoneSec.map { it.roundToInt() } else emptyList(),
                 ),
             )
         }
     }
+
+    fun deleteSession(startedAtMs: Long) = history.delete(startedAtMs)
 
     fun closeSummary() {
         _session.value = null

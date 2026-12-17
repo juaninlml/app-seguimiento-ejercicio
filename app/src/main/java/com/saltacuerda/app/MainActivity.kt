@@ -2,6 +2,8 @@ package com.saltacuerda.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,16 +44,25 @@ import com.saltacuerda.app.ui.HistoryScreen
 import com.saltacuerda.app.ui.HomeScreen
 import com.saltacuerda.app.ui.ProfileScreen
 import com.saltacuerda.app.ui.ProfileState
+import com.saltacuerda.app.ui.SessionDetailScreen
 import com.saltacuerda.app.ui.SetupScreen
+import com.saltacuerda.app.ui.WeeklySummaryScreen
+import com.saltacuerda.app.weekly.WeeklyReport
 import com.saltacuerda.app.ui.SummaryScreen
 import com.saltacuerda.app.ui.Tab
 import com.saltacuerda.app.ui.WorkoutScreen
 import com.saltacuerda.app.ui.WorkoutViewModel
 
+/** Pantalla pedida desde fuera (p. ej. al tocar el aviso del resumen semanal). */
+private object LaunchRequest {
+    var weekly by mutableStateOf(false)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handle(intent)
         setContent {
             val vm: WorkoutViewModel = viewModel()
             val prefs by vm.prefs.collectAsStateWithLifecycle()
@@ -59,9 +71,18 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (intent?.getStringExtra(WeeklyReport.EXTRA_OPEN) == WeeklyReport.OPEN_WEEKLY) LaunchRequest.weekly = true
+    }
 }
 
-private enum class Screen { LOADING, WELCOME, TABS, SETUP, WORKOUT, SUMMARY }
+private enum class Screen { LOADING, WELCOME, TABS, SETUP, WORKOUT, SUMMARY, DETAIL, WEEKLY }
 
 @Composable
 private fun App(vm: WorkoutViewModel) {
@@ -70,12 +91,27 @@ private fun App(vm: WorkoutViewModel) {
     val config by vm.config.collectAsStateWithLifecycle()
     val session by vm.session.collectAsStateWithLifecycle()
     val sessions by vm.sessions.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val watch by vm.watchState.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var inSetup by rememberSaveable { mutableStateOf(false) }
+    var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val detail = detailId?.let { id -> sessions.firstOrNull { it.startedAtMs == id } }
+
+    // Resumen semanal: programa el aviso del domingo y pide permiso de notificaciones una vez.
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var askedNotifications by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(prefs.weeklySummary, profileState) {
+        if (prefs.weeklySummary) WeeklyReport.schedule(context) else WeeklyReport.cancel(context)
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (prefs.weeklySummary && !granted && !askedNotifications && (profileState as? ProfileState.Loaded)?.profile != null) {
+            askedNotifications = true
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // Pide el permiso de actividad física (podómetro) justo antes de empezar; empieza igual si se niega.
-    val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.start() }
     val start = {
         inSetup = false
@@ -91,6 +127,8 @@ private fun App(vm: WorkoutViewModel) {
         current != null && current.finished -> Screen.SUMMARY
         current != null -> Screen.WORKOUT
         profile == null -> Screen.WELCOME
+        LaunchRequest.weekly -> Screen.WEEKLY
+        detail != null -> Screen.DETAIL
         inSetup -> Screen.SETUP
         else -> Screen.TABS
     }
@@ -98,6 +136,8 @@ private fun App(vm: WorkoutViewModel) {
     // Atrás: en entrenamiento pausa; en pantallas secundarias vuelve al inicio.
     BackHandler(enabled = screen == Screen.WORKOUT) { vm.pause() }
     BackHandler(enabled = screen == Screen.SETUP) { inSetup = false }
+    BackHandler(enabled = screen == Screen.DETAIL) { detailId = null }
+    BackHandler(enabled = screen == Screen.WEEKLY) { LaunchRequest.weekly = false }
     BackHandler(enabled = screen == Screen.TABS && tab != Tab.HOME) { tab = Tab.HOME }
 
     val padded = Modifier.safeDrawingPadding()
@@ -123,8 +163,14 @@ private fun App(vm: WorkoutViewModel) {
                         onProfile = { tab = Tab.PROFILE },
                         onHistory = { tab = Tab.HISTORY },
                         onRefreshWatch = vm::refreshWatch,
+                        onOpenSession = { detailId = it.startedAtMs },
                     )
-                    Tab.HISTORY -> HistoryScreen(sessions, onProfile = { tab = Tab.PROFILE })
+                    Tab.HISTORY -> HistoryScreen(
+                        sessions,
+                        onProfile = { tab = Tab.PROFILE },
+                        onOpen = { detailId = it.startedAtMs },
+                        onWeekly = { LaunchRequest.weekly = true },
+                    )
                     Tab.PROFILE -> ProfileScreen(
                         initial = profile,
                         onSave = { vm.saveProfile(it); tab = Tab.HOME },
@@ -141,6 +187,7 @@ private fun App(vm: WorkoutViewModel) {
                             onChange = vm::savePrefs,
                             onPreviewVoice = vm::previewVoice,
                             missingVoices = missing,
+                            onTestWeekly = { WeeklyReport.notifyNow(context) },
                         )
                     }
                 }
@@ -172,6 +219,17 @@ private fun App(vm: WorkoutViewModel) {
             }
 
             Screen.SUMMARY -> session?.let { SummaryScreen(it, onDone = vm::closeSummary, modifier = padded) }
+
+            Screen.DETAIL -> if (detail != null && profile != null) SessionDetailScreen(
+                record = detail,
+                profile = profile,
+                allSessions = sessions,
+                onBack = { detailId = null },
+                onDelete = { vm.deleteSession(detail.startedAtMs); detailId = null },
+                modifier = padded,
+            )
+
+            Screen.WEEKLY -> WeeklySummaryScreen(sessions, onBack = { LaunchRequest.weekly = false }, modifier = padded)
         }
     }
 }
